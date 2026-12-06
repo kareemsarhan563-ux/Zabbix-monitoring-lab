@@ -107,3 +107,50 @@ Zabbix 7.0 LTS, Docker Compose, PostgreSQL 16, Zabbix Agent 2, Kali Linux, VMwar
 - Telegram/email alerting through Zabbix media types
 - Grafana dashboard using the Zabbix data source (a Grafana container is already defined in the compose file but not configured)
 - SNMP monitoring for network devices
+
+- ## SNMP Monitoring (Kali Linux)
+
+Extended the lab with SNMP v2c monitoring of the same Kali VM (`192.168.80.128`), polled by the Zabbix server using the `Linux by SNMP` template (62 items collected).
+
+### Setup on Kali
+
+```
+sudo apt install snmpd snmp -y
+echo 'agentaddress udp:161' | sudo tee -a /etc/snmp/snmpd.conf
+echo 'rocommunity noclab 192.168.80.0/24' | sudo tee -a /etc/snmp/snmpd.conf
+echo 'rocommunity noclab 127.0.0.1' | sudo tee -a /etc/snmp/snmpd.conf
+sudo systemctl restart snmpd
+```
+
+Verification:
+
+```
+snmpget -v2c -c noclab 127.0.0.1 1.3.6.1.2.1.1.5.0
+snmpget -v2c -c noclab 127.0.0.1 1.3.6.1.4.1.2021.10.1.3.1
+snmpwalk -v2c -c noclab 127.0.0.1 1.3.6.1.2.1.25.2.3
+```
+
+### Zabbix host
+
+Host `kali-snmp`, SNMP interface `192.168.80.128:161`, SNMPv2, template `Linux by SNMP`.
+
+Custom trigger **High CPU load on kali-snmp (SNMP)** (severity High):
+
+```
+avg(/kali-snmp/system.cpu.util[snmp,0],2m)>70
+```
+
+Tested with a CPU stress test (`yes > /dev/null &` x4). The problem was raised within seconds of the 2-minute average crossing the threshold.
+
+![SNMP host availability](images/6-snmp-hosts.png)
+![SNMP CPU graph](images/7-snmp-cpu-graph.png)
+![snmpwalk and stress test](images/8-snmp-walk-stress.png)
+![SNMP problem alert](images/9-snmp-problem.png)
+![SNMP trigger config](images/10-snmp-trigger-config.png)
+
+### Troubleshooting notes
+
+- `snmpget` to 127.0.0.1 timed out because `rocommunity` only allowed the lab subnet. Fix: add a separate `rocommunity` line for `127.0.0.1`.
+- The Zabbix server runs in Docker, so the SNMP interface must use the Kali VM IP, not `127.0.0.1`.
+- The correct item key for CPU is `system.cpu.util[snmp,0]`.
+- SNMP v1/v2c is unencrypted. Use SNMPv3 in real environments.
